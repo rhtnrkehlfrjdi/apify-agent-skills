@@ -1,0 +1,28 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.rhtnrkehlfrjdi/substack-ycombinator-jobs",
+  "title": "Substack Newsletters & Y Combinator Startups/Jobs (Apify MCP)",
+  "description": "Substack newsletters/comments & Y Combinator startups, founders & jobs (paid PPE Apify Actors).",
+  "version": "1.0.0",
+  "websiteUrl": "https://apify.com/ydududu",
+  "repository": {
+    "url": "https://github.com/rhtnrkehlfrjdi/apify-agent-skills",
+    "source": "github",
+    "id": "1511568169",
+    "subfolder": "mcp/substack-ycombinator-jobs"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.apify.com/?tools=ydududu/substack-newsletter-scraper,ydududu/yc-companies-jobs-scraper",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Optional Apify API token as 'Bearer <token>'. Leave empty to sign in with Apify OAuth.",
+          "isRequired": false,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

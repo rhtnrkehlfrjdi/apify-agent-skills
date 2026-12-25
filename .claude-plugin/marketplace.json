@@ -1,0 +1,53 @@
+{
+  "name": "ydududu-apify-agent-skills",
+  "owner": {
+    "name": "ydududu",
+    "url": "https://github.com/rhtnrkehlfrjdi"
+  },
+  "metadata": {
+    "description": "Free Agent Skills for five pure-HTTP Pay-Per-Event Apify Store Actors covering Naver AI Briefing/AEO, DCInside/Inven gaming pulse, Naver Blog/News, Substack, and Y Combinator.",
+    "version": "1.0.0"
+  },
+  "plugins": [
+    {
+      "name": "apify-korean-aeo-seo",
+      "source": "./skills/apify-korean-aeo-seo",
+      "skills": "./",
+      "description": "Audit Naver mobile AI Briefing citations, follow-up questions, brand mentions, and organic SERP ranks.",
+      "category": "data-extraction",
+      "keywords": ["naver", "aeo", "seo", "ai-briefing", "korea", "apify"]
+    },
+    {
+      "name": "apify-korean-game-pulse",
+      "source": "./skills/apify-korean-game-pulse",
+      "skills": "./",
+      "description": "Monitor DCInside and Inven gaming community sentiment, patch backlash, comments, and free PULSE_SUMMARY KV.",
+      "category": "data-extraction",
+      "keywords": ["dcinside", "inven", "gaming", "korea", "sentiment", "apify"]
+    },
+    {
+      "name": "apify-naver-blog-news",
+      "source": "./skills/apify-naver-blog-news",
+      "skills": "./",
+      "description": "Search Naver Blog and News posts, extract full bodies, and collect cleaned public news comments.",
+      "category": "data-extraction",
+      "keywords": ["naver", "blog", "news", "comments", "korea", "apify"]
+    },
+    {
+      "name": "apify-substack-newsletter",
+      "source": "./skills/apify-substack-newsletter",
+      "skills": "./",
+      "description": "Extract Substack newsletters, category leaderboards, Markdown posts, and flattened comments without charging paywalled teasers.",
+      "category": "data-extraction",
+      "keywords": ["substack", "newsletter", "markdown", "comments", "apify"]
+    },
+    {
+      "name": "apify-yc-companies-jobs",
+      "source": "./skills/apify-yc-companies-jobs",
+      "skills": "./",
+      "description": "Search Y Combinator startups, founders, and open roles with free flattened YC_JOBS KV output.",
+      "category": "data-extraction",
+      "keywords": ["ycombinator", "yc", "startups", "jobs", "hiring", "apify"]
+    }
+  ]
+}

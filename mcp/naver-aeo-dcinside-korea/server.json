@@ -1,0 +1,28 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.rhtnrkehlfrjdi/naver-aeo-dcinside-korea",
+  "title": "Korea Naver AI Briefing, Blog, News & DCInside/Inven Pulse (Apify MCP)",
+  "description": "Naver AI Briefing/AEO, Blog, News & DCInside/Inven Korean game scrapers (paid PPE Apify Actors).",
+  "version": "1.0.0",
+  "websiteUrl": "https://apify.com/ydududu",
+  "repository": {
+    "url": "https://github.com/rhtnrkehlfrjdi/apify-agent-skills",
+    "source": "github",
+    "id": "1511568169",
+    "subfolder": "mcp/naver-aeo-dcinside-korea"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.apify.com/?tools=ydududu/naver-seo-aeo-tracker,ydududu/kr-game-community-pulse,ydududu/naver-blog-news-scraper",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Optional Apify API token as 'Bearer <token>'. Leave empty to sign in with Apify OAuth.",
+          "isRequired": false,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}
