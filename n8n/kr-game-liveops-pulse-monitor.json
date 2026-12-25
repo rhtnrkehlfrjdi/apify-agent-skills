@@ -1,0 +1,413 @@
+{
+  "name": "KR Game LiveOps Pulse Monitor (ydududu/kr-game-community-pulse)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 1. Setup & Apify Auth\n- Attach an **HTTP Header Auth** credential to `Run Game Community Pulse`, `Poll Run Status`, and `Fetch PULSE_SUMMARY`:\n  - Header Name: `Authorization`\n  - Header Value: `Bearer <YOUR_APIFY_TOKEN>`\n- Default `useApifyProxy: false` works on Apify Cloud AWS for DCInside & Inven (KR proxy only if adding `ruliwebBoards`).\n- Check the Actor's live **Pricing** tab before increasing `maxPagesPerSource`.",
+        "height": 240,
+        "width": 340,
+        "color": 4
+      },
+      "id": "note-setup-game",
+      "name": "Setup Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [160, 20]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Async Polling Loop\n- `/runs?waitForFinish=60` returns `status: RUNNING` if a multi-board job exceeds 60s.\n- **Check Run Status** separates `SUCCEEDED`, retryable `READY`/`RUNNING` (waits 15s and polls up to 3 times), and terminal failures (`FAILED`/`ABORTED`/`TIMED-OUT`).\n- This avoids false-alarm alerts while a run is still healthy and finishing.",
+        "height": 220,
+        "width": 350,
+        "color": 5
+      },
+      "id": "note-poll-game",
+      "name": "Polling Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [540, 20]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Alerts & Webhook Setup\n- Edit `gamePresets`, `watchKeywords`, `spikeThreshold`, and `webhookUrl` in **Set Config** before enabling the schedule.\n- HTTP errors on start, poll, or `PULSE_SUMMARY` fetch route to **Format Run Failure** -> **Send Alert Webhook**.\n- Alerts trigger on `keywordSpikes` (`postCount >= Set Config.spikeThreshold (default 3)`), `allSourcesFailed`, or empty `PULSE_SUMMARY`.",
+        "height": 210,
+        "width": 340,
+        "color": 6
+      },
+      "id": "note-alerts-game",
+      "name": "Alerts Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [940, 20]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 2
+            }
+          ]
+        }
+      },
+      "id": "node-schedule-game",
+      "name": "Every 2 Hours Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [160, 360]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-presets-game",
+              "name": "gamePresets",
+              "value": "={{ [\"lostark\"] }}",
+              "type": "array"
+            },
+            {
+              "id": "cfg-watch-game",
+              "name": "watchKeywords",
+              "value": "={{ [\"밸패\", \"너프\", \"버프\", \"버그\", \"패치\", \"과금\", \"서버\", \"점검\", \"보상\"] }}",
+              "type": "array"
+            },
+            {
+              "id": "cfg-webhook-game",
+              "name": "webhookUrl",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "cfg-spike-min",
+              "name": "spikeThreshold",
+              "value": 3,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-set-config-game",
+      "name": "Set Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [360, 360]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/ydududu~kr-game-community-pulse/runs?waitForFinish=60&maxTotalChargeUsd=0.20",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ gamePresets: $json.gamePresets, watchKeywords: $json.watchKeywords, includePostBodyAndComments: 'hot_only', maxHotDetailPosts: 5, maxPagesPerSource: 1, onlyConceptPosts: false, minRecommends: 0, proxyConfiguration: { useApifyProxy: false } }) }}",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Apify API Token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput",
+      "id": "node-apify-game",
+      "name": "Run Game Community Pulse",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [560, 360]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json || {};\nconst run = input.data || {};\nconst prevPoll = Number(input.pollAttempt || 0);\nconst status = run.status || 'UNKNOWN';\nconst state = status === 'SUCCEEDED'\n  ? 'succeeded'\n  : ((status === 'READY' || status === 'RUNNING') && prevPoll < 3 ? 'poll' : 'failed');\nreturn [{ json: { data: run, status, state, pollAttempt: prevPoll } }];"
+      },
+      "id": "node-check-status-game",
+      "name": "Check Run Status",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [780, 340]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-run-succeeded",
+              "leftValue": "={{ $json.state }}",
+              "rightValue": "succeeded",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "node-if-succeeded",
+      "name": "Run Succeeded?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1000, 340]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-should-poll",
+              "leftValue": "={{ $json.state }}",
+              "rightValue": "poll",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "node-if-poll",
+      "name": "Should Poll?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1220, 480]
+    },
+    {
+      "parameters": {
+        "amount": 15,
+        "unit": "seconds"
+      },
+      "id": "node-wait-game",
+      "name": "Wait 15s",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1440, 480]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.apify.com/v2/actor-runs/{{ $json.data.id }}?waitForFinish=60",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Apify API Token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput",
+      "id": "node-poll-run-game",
+      "name": "Poll Run Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1640, 480]
+    },
+    {
+      "parameters": {
+        "jsCode": "const res = $input.first().json || {};\nconst prev = $('Check Run Status').last().json || {};\nreturn [{ json: { data: res.data || prev.data || {}, pollAttempt: Number(prev.pollAttempt || 0) + 1 } }];"
+      },
+      "id": "node-bump-poll-game",
+      "name": "Increment Poll Count",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1840, 480]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.apify.com/v2/key-value-stores/{{ $json.data.defaultKeyValueStoreId }}/records/PULSE_SUMMARY",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Apify API Token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput",
+      "id": "node-kv-summary",
+      "name": "Fetch PULSE_SUMMARY",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1240, 260]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Set Config').first().json || {};\nconst threshold = Number(cfg.spikeThreshold || 3);\nconst pulse = $input.first().json || {};\nconst spikes = Array.isArray(pulse.keywordSpikes) ? pulse.keywordSpikes : [];\nconst stats = Array.isArray(pulse.fetchStats) ? pulse.fetchStats : [];\nconst hotPosts = Array.isArray(pulse.topHotPosts) ? pulse.topHotPosts : [];\nconst totalPosts = Number(pulse.totalPosts) || 0;\nconst significantSpikes = spikes.filter(s => (Number(s.postCount) || 0) >= threshold);\nconst allSourcesFailed = stats.length > 0 && totalPosts === 0 && stats.every(s => (Number(s.lastHttpStatus) || 0) >= 400 || Boolean(s.error));\nconst emptySummary = stats.length === 0 && totalPosts === 0;\nconst topHot = hotPosts[0] || null;\nconst spikeText = significantSpikes.slice(0, 5).map(s => `${s.keyword}:${s.postCount}`).join(', ');\nreturn [{\n  json: {\n    webhookUrl: cfg.webhookUrl || '',\n    totalPosts,\n    detailFetchedTotal: Number(pulse.detailFetchedTotal) || 0,\n    significantSpikes,\n    allSourcesFailed,\n    emptySummary,\n    topHotTitle: topHot ? topHot.title : null,\n    topHotUrl: topHot ? topHot.url : null,\n    hasAlert: significantSpikes.length > 0 || allSourcesFailed || emptySummary,\n    summary: emptySummary\n      ? 'KR Game Pulse ERROR: empty PULSE_SUMMARY returned (0 sources, 0 posts)'\n      : allSourcesFailed\n        ? `KR Game Pulse ERROR: all ${stats.length} sources failed (0 posts fetched)`\n        : `KR Game Pulse: ${totalPosts} posts (details=${pulse.detailFetchedTotal || 0}), Spikes=[${spikeText || 'none'}]`\n  }\n}];"
+      },
+      "id": "node-check-spike",
+      "name": "Detect Keyword Spikes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1480, 260]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Set Config').first().json || {};\nconst item = $input.first().json || {};\nconst run = item.data || {};\nconst st = item.status || run.status || item.error?.message || 'HTTP_ERROR';\nreturn [{\n  json: {\n    webhookUrl: cfg.webhookUrl || '',\n    hasAlert: true,\n    topHotTitle: null,\n    topHotUrl: null,\n    significantSpikes: [],\n    summary: `KR Game Pulse ERROR: status=${st} runId=${run.id || 'unknown'} pollAttempt=${item.pollAttempt || 0}`\n  }\n}];"
+      },
+      "id": "node-format-run-failure",
+      "name": "Format Run Failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1480, 660]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-spike-or-err",
+              "leftValue": "={{ $json.hasAlert }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "cond-webhook-set-game",
+              "leftValue": "={{ Boolean($json.webhookUrl) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "node-if-spike",
+      "name": "Spike or Error Detected?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1740, 260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.webhookUrl }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.summary, content: $json.summary, topHotTitle: $json.topHotTitle, topHotUrl: $json.topHotUrl, spikes: $json.significantSpikes }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "id": "node-webhook-game",
+      "name": "Send Alert Webhook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1980, 260]
+    }
+  ],
+  "connections": {
+    "Every 2 Hours Trigger": {
+      "main": [[{ "node": "Set Config", "type": "main", "index": 0 }]]
+    },
+    "Set Config": {
+      "main": [[{ "node": "Run Game Community Pulse", "type": "main", "index": 0 }]]
+    },
+    "Run Game Community Pulse": {
+      "main": [
+        [{ "node": "Check Run Status", "type": "main", "index": 0 }],
+        [{ "node": "Format Run Failure", "type": "main", "index": 0 }]
+      ]
+    },
+    "Check Run Status": {
+      "main": [[{ "node": "Run Succeeded?", "type": "main", "index": 0 }]]
+    },
+    "Run Succeeded?": {
+      "main": [
+        [{ "node": "Fetch PULSE_SUMMARY", "type": "main", "index": 0 }],
+        [{ "node": "Should Poll?", "type": "main", "index": 0 }]
+      ]
+    },
+    "Should Poll?": {
+      "main": [
+        [{ "node": "Wait 15s", "type": "main", "index": 0 }],
+        [{ "node": "Format Run Failure", "type": "main", "index": 0 }]
+      ]
+    },
+    "Wait 15s": {
+      "main": [[{ "node": "Poll Run Status", "type": "main", "index": 0 }]]
+    },
+    "Poll Run Status": {
+      "main": [
+        [{ "node": "Increment Poll Count", "type": "main", "index": 0 }],
+        [{ "node": "Format Run Failure", "type": "main", "index": 0 }]
+      ]
+    },
+    "Increment Poll Count": {
+      "main": [[{ "node": "Check Run Status", "type": "main", "index": 0 }]]
+    },
+    "Fetch PULSE_SUMMARY": {
+      "main": [
+        [{ "node": "Detect Keyword Spikes", "type": "main", "index": 0 }],
+        [{ "node": "Format Run Failure", "type": "main", "index": 0 }]
+      ]
+    },
+    "Detect Keyword Spikes": {
+      "main": [[{ "node": "Spike or Error Detected?", "type": "main", "index": 0 }]]
+    },
+    "Format Run Failure": {
+      "main": [[{ "node": "Spike or Error Detected?", "type": "main", "index": 0 }]]
+    },
+    "Spike or Error Detected?": {
+      "main": [[{ "node": "Send Alert Webhook", "type": "main", "index": 0 }], []]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": ["apify", "gaming", "liveops", "dcinside", "inven"]
+}

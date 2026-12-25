@@ -1,0 +1,249 @@
+{
+  "name": "Naver Blog & News Brand Monitor (ydududu/naver-blog-news-scraper)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 1. Setup & Apify Auth\n- Attach an **HTTP Header Auth** credential on `Run Naver Blog & News`:\n  - Header Name: `Authorization`\n  - Header Value: `Bearer <YOUR_APIFY_TOKEN>`\n- Default `useApifyProxy: false` works directly on Apify Cloud AWS.\n- Check the Actor's live **Pricing** tab before increasing `maxItemsPerQuery`.",
+        "height": 220,
+        "width": 330,
+        "color": 4
+      },
+      "id": "note-setup-nbn",
+      "name": "Setup Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [160, 40]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Customize Queries & Window\n- Edit `queries`, `sources`, `dateRange`, and `maxItemsPerQuery` inside **Set Config** only.\n- Sync `/run-sync-get-dataset-items` (120s timeout) fits small daily brand scans (`<= 15` items/source).\n- `maxTotalChargeUsd=0.25` acts as a hard ceiling per execution.",
+        "height": 200,
+        "width": 330,
+        "color": 5
+      },
+      "id": "note-config-nbn",
+      "name": "Config Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [530, 40]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Alerts & Error Handling\n- HTTP/API errors route through the error output to **Format HTTP Error**.\n- Aggregates blog vs news counts, `contentEnriched`, cleaned news comments, and `unsupported_vertical_shell` / `outlink_only` skips.\n- Set `webhookUrl` in **Set Config** before activating the schedule.",
+        "height": 200,
+        "width": 340,
+        "color": 6
+      },
+      "id": "note-alerts-nbn",
+      "name": "Alerts Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [900, 40]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      },
+      "id": "node-schedule-nbn",
+      "name": "Daily Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [160, 340]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-queries-nbn",
+              "name": "queries",
+              "value": "={{ [\"닥터지 레드 블레미쉬\"] }}",
+              "type": "array"
+            },
+            {
+              "id": "cfg-sources-nbn",
+              "name": "sources",
+              "value": "={{ [\"blog\", \"news\"] }}",
+              "type": "array"
+            },
+            {
+              "id": "cfg-daterange-nbn",
+              "name": "dateRange",
+              "value": "1d",
+              "type": "string"
+            },
+            {
+              "id": "cfg-maxitems-nbn",
+              "name": "maxItemsPerQuery",
+              "value": 5,
+              "type": "number"
+            },
+            {
+              "id": "cfg-webhook-nbn",
+              "name": "webhookUrl",
+              "value": "",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-set-config-nbn",
+      "name": "Set Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [380, 340]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/ydududu~naver-blog-news-scraper/run-sync-get-dataset-items?maxTotalChargeUsd=0.25",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ queries: $json.queries, sources: $json.sources, sortBy: 'recent', dateRange: $json.dateRange, maxItemsPerQuery: $json.maxItemsPerQuery, includeFullContent: true, includeNewsComments: true, maxCommentsPerArticle: 5, proxyConfiguration: { useApifyProxy: false } }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Apify API Token"
+        }
+      },
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput",
+      "id": "node-apify-nbn",
+      "name": "Run Naver Blog & News",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [620, 340]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Set Config').first().json || {};\nconst clean = s => String(s || '').replace(/[\\r\\n\\t]+/g, ' ').replace(/@(everyone|here)/gi, '@\\u200b$1').replace(/<!(channel|here|everyone)>/gi, '<\\u200b!$1>').slice(0, 120);\nconst rows = $input.all().map(i => i.json).filter(r => r && r.itemId);\nconst blogRows = rows.filter(r => r.source === 'blog');\nconst newsRows = rows.filter(r => r.source === 'news');\nconst enrichedCount = rows.filter(r => r.contentEnriched === true).length;\nconst totalComments = newsRows.reduce((acc, r) => acc + (Array.isArray(r.comments) ? r.comments.length : 0), 0);\nconst skippedCount = rows.filter(r => Boolean(r.contentError)).length;\nconst headlines = rows.slice(0, 5).map(r => `[${r.source}] ${clean(r.title)}`).join(' | ');\nconst hasAlert = rows.length > 0;\nreturn [{\n  json: {\n    webhookUrl: cfg.webhookUrl || '',\n    totalItems: rows.length,\n    blogCount: blogRows.length,\n    newsCount: newsRows.length,\n    enrichedCount,\n    totalComments,\n    skippedCount,\n    hasAlert,\n    summary: rows.length === 0\n      ? 'Naver Blog & News: 0 matching rows in current window'\n      : `Naver Blog & News: ${rows.length} rows (blog=${blogRows.length}, news=${newsRows.length}, enriched=${enrichedCount}, comments=${totalComments}, skipped=${skippedCount}) :: ${headlines}`\n  }\n}];"
+      },
+      "id": "node-agg-nbn",
+      "name": "Aggregate Coverage",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [880, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Set Config').first().json || {};\nconst errItem = $input.first().json || {};\nconst code = errItem.error?.httpCode || errItem.statusCode || '';\nconst rawMsg = errItem.error?.message || errItem.message || 'HTTP request failed';\nconst safeMsg = String(rawMsg).replace(/Bearer\\s+\\S+/gi, 'Bearer [REDACTED]').replace(/apify[_]api[_]\\S+/gi, '[REDACTED]').replace(/[\\r\\n\\t]+/g, ' ').replace(/@(everyone|here)/gi, '@\\u200b$1').replace(/<!(channel|here|everyone)>/gi, '<\\u200b!$1>').slice(0, 180);\nreturn [{\n  json: {\n    webhookUrl: cfg.webhookUrl || '',\n    hasAlert: true,\n    totalItems: 0,\n    summary: `Naver Blog & News HTTP ERROR${code ? ` (${code})` : ''}: ${safeMsg}`\n  }\n}];"
+      },
+      "id": "node-err-nbn",
+      "name": "Format HTTP Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [880, 500]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-alert-nbn",
+              "leftValue": "={{ $json.hasAlert }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "cond-webhook-nbn",
+              "leftValue": "={{ Boolean($json.webhookUrl) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "node-if-nbn",
+      "name": "Should Notify?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1140, 340]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.webhookUrl }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.summary, content: $json.summary, allowed_mentions: { parse: [] }, totalItems: $json.totalItems }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "id": "node-webhook-nbn",
+      "name": "Send Alert Webhook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1380, 300]
+    }
+  ],
+  "connections": {
+    "Daily Schedule Trigger": {
+      "main": [[{ "node": "Set Config", "type": "main", "index": 0 }]]
+    },
+    "Set Config": {
+      "main": [[{ "node": "Run Naver Blog & News", "type": "main", "index": 0 }]]
+    },
+    "Run Naver Blog & News": {
+      "main": [
+        [{ "node": "Aggregate Coverage", "type": "main", "index": 0 }],
+        [{ "node": "Format HTTP Error", "type": "main", "index": 0 }]
+      ]
+    },
+    "Aggregate Coverage": {
+      "main": [[{ "node": "Should Notify?", "type": "main", "index": 0 }]]
+    },
+    "Format HTTP Error": {
+      "main": [[{ "node": "Should Notify?", "type": "main", "index": 0 }]]
+    },
+    "Should Notify?": {
+      "main": [[{ "node": "Send Alert Webhook", "type": "main", "index": 0 }], []]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": ["apify", "naver", "blog", "news", "korea"]
+}

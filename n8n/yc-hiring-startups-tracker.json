@@ -1,0 +1,419 @@
+{
+  "name": "YC Hiring Startups Tracker (ydududu/yc-companies-jobs-scraper)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 1. Setup & Apify Auth\n- Attach an **HTTP Header Auth** credential to `Run YC Scraper`, `Poll Run Status`, and `Fetch YC_JOBS`:\n  - Header Name: `Authorization`\n  - Header Value: `Bearer <YOUR_APIFY_TOKEN>`\n- Default `useApifyProxy: false` works directly on Apify Cloud AWS.\n- Check the Actor's live **Pricing** tab before raising `maxCompanies`.",
+        "height": 230,
+        "width": 340,
+        "color": 4
+      },
+      "id": "note-setup-yc",
+      "name": "Setup Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [160, 20]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Async Polling Loop\n- `/runs?waitForFinish=60` returns `READY`/`RUNNING` when enriching larger batches.\n- **Check Run Status** polls up to 3 times with **Wait 15s** (`$('Check Run Status').last().json`) before treating a run as failed.\n- Flattened `YC_JOBS` is fetched from Key-Value Store at zero extra charge.",
+        "height": 220,
+        "width": 350,
+        "color": 5
+      },
+      "id": "note-poll-yc",
+      "name": "Polling Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [540, 20]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Alerts & Webhook Setup\n- Edit `query`, `batches` (`F26`, `W25`, `X25`, `S24`), `onlyHiring`, `maxCompanies`, and `webhookUrl` in **Set Config**.\n- HTTP errors on start, poll, or `YC_JOBS` fetch route to **Format Run Failure** -> **Send Alert Webhook**.",
+        "height": 200,
+        "width": 340,
+        "color": 6
+      },
+      "id": "note-alerts-yc",
+      "name": "Alerts Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [940, 20]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 7,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      },
+      "id": "node-schedule-yc",
+      "name": "Weekly Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [160, 360]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-query-yc",
+              "name": "query",
+              "value": "AI",
+              "type": "string"
+            },
+            {
+              "id": "cfg-batches-yc",
+              "name": "batches",
+              "value": "={{ [\"F26\", \"W25\"] }}",
+              "type": "array"
+            },
+            {
+              "id": "cfg-hiring-yc",
+              "name": "onlyHiring",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "cfg-max-yc",
+              "name": "maxCompanies",
+              "value": 10,
+              "type": "number"
+            },
+            {
+              "id": "cfg-webhook-yc",
+              "name": "webhookUrl",
+              "value": "",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-set-config-yc",
+      "name": "Set Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [360, 360]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/ydududu~yc-companies-jobs-scraper/runs?waitForFinish=60&maxTotalChargeUsd=0.25",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ query: $json.query, batches: $json.batches, onlyHiring: $json.onlyHiring, maxCompanies: $json.maxCompanies, includeFoundersAndJobs: true, proxyConfiguration: { useApifyProxy: false } }) }}",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Apify API Token"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "id": "node-apify-yc",
+      "name": "Run YC Scraper",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [560, 360]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json || {};\nconst run = input.data || {};\nconst prevPoll = Number(input.pollAttempt || 0);\nconst status = run.status || 'UNKNOWN';\nconst state = status === 'SUCCEEDED'\n  ? 'succeeded'\n  : ((status === 'READY' || status === 'RUNNING') && prevPoll < 3 ? 'poll' : 'failed');\nreturn [{ json: { data: run, status, state, pollAttempt: prevPoll } }];"
+      },
+      "id": "node-check-status-yc",
+      "name": "Check Run Status",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [780, 340]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-yc-succeeded",
+              "leftValue": "={{ $json.state }}",
+              "rightValue": "succeeded",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "node-if-succeeded-yc",
+      "name": "Run Succeeded?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1000, 340]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-yc-poll",
+              "leftValue": "={{ $json.state }}",
+              "rightValue": "poll",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "node-if-poll-yc",
+      "name": "Should Poll?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1220, 480]
+    },
+    {
+      "parameters": {
+        "amount": 15,
+        "unit": "seconds"
+      },
+      "id": "node-wait-yc",
+      "name": "Wait 15s",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1440, 480]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.apify.com/v2/actor-runs/{{ $json.data.id }}?waitForFinish=60",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Apify API Token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput",
+      "id": "node-poll-run-yc",
+      "name": "Poll Run Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1640, 480]
+    },
+    {
+      "parameters": {
+        "jsCode": "const res = $input.first().json || {};\nconst prev = $('Check Run Status').last().json || {};\nreturn [{ json: { data: res.data || prev.data || {}, pollAttempt: Number(prev.pollAttempt || 0) + 1 } }];"
+      },
+      "id": "node-bump-poll-yc",
+      "name": "Increment Poll Count",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1840, 480]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.apify.com/v2/key-value-stores/{{ $json.data.defaultKeyValueStoreId }}/records/YC_JOBS",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Apify API Token"
+        }
+      },
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput",
+      "id": "node-kv-yc-jobs",
+      "name": "Fetch YC_JOBS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1240, 260]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Set Config').first().json || {};\nconst clean = s => String(s || '').replace(/[\\r\\n\\t]+/g, ' ').replace(/@(everyone|here)/gi, '@\\u200b$1').replace(/<!(channel|here|everyone)>/gi, '<\\u200b!$1>').slice(0, 120);\nconst raw = $input.all().map(i => i.json).filter(Boolean);\nconst jobs = Array.isArray(raw[0]) ? raw[0] : raw.filter(j => j.title || j.jobTitle || j.companyName);\nconst sample = jobs.slice(0, 5).map(j => `${clean(j.companyName)}: ${clean(j.title || j.jobTitle)}`).join(' | ');\nreturn [{\n  json: {\n    webhookUrl: cfg.webhookUrl || '',\n    totalOpenJobs: jobs.length,\n    hasAlert: jobs.length > 0,\n    summary: jobs.length === 0\n      ? 'YC Hiring Tracker: 0 open roles found in YC_JOBS'\n      : `YC Hiring Tracker: ${jobs.length} open roles across ${cfg.batches?.join(',') || 'all'} :: ${sample}`\n  }\n}];"
+      },
+      "id": "node-format-yc-digest",
+      "name": "Format Hiring Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1480, 260]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Set Config').first().json || {};\nconst item = $input.first().json || {};\nlet prev = {};\ntry { prev = $('Check Run Status').last().json || {}; } catch (_e) {}\nconst run = item.data || prev.data || {};\nconst pollAttempt = item.pollAttempt ?? prev.pollAttempt ?? 0;\nconst hasHttpErr = Boolean(item.error);\nconst code = item.error?.httpCode || item.statusCode || '';\nconst safeErr = hasHttpErr\n  ? String(item.error?.message || item.message || 'HTTP_ERROR').replace(/Bearer\\s+\\S+/gi, 'Bearer [REDACTED]').replace(/apify[_]api[_]\\S+/gi, '[REDACTED]').replace(/[\\r\\n\\t]+/g, ' ').replace(/@(everyone|here)/gi, '@\\u200b$1').replace(/<!(channel|here|everyone)>/gi, '<\\u200b!$1>').slice(0, 180)\n  : '';\nconst stage = hasHttpErr ? 'http_or_kv_fetch' : 'run_status';\nconst st = hasHttpErr ? `HTTP_ERROR${code ? `(${code})` : ''}: ${safeErr}` : (item.status || run.status || 'UNKNOWN');\nreturn [{\n  json: {\n    webhookUrl: cfg.webhookUrl || '',\n    hasAlert: true,\n    totalOpenJobs: 0,\n    summary: `YC Hiring Tracker ERROR [${stage}]: ${st} runId=${run.id || 'unknown'} pollAttempt=${pollAttempt}`\n  }\n}];"
+      },
+      "id": "node-format-fail-yc",
+      "name": "Format Run Failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1480, 660]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-alert-yc",
+              "leftValue": "={{ $json.hasAlert }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "cond-webhook-yc",
+              "leftValue": "={{ Boolean($json.webhookUrl) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "node-if-yc-notify",
+      "name": "Should Notify?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1740, 260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.webhookUrl }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.summary, content: $json.summary, allowed_mentions: { parse: [] }, totalOpenJobs: $json.totalOpenJobs }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "id": "node-webhook-yc",
+      "name": "Send Alert Webhook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1980, 260]
+    }
+  ],
+  "connections": {
+    "Weekly Schedule Trigger": {
+      "main": [[{ "node": "Set Config", "type": "main", "index": 0 }]]
+    },
+    "Set Config": {
+      "main": [[{ "node": "Run YC Scraper", "type": "main", "index": 0 }]]
+    },
+    "Run YC Scraper": {
+      "main": [
+        [{ "node": "Check Run Status", "type": "main", "index": 0 }],
+        [{ "node": "Format Run Failure", "type": "main", "index": 0 }]
+      ]
+    },
+    "Check Run Status": {
+      "main": [[{ "node": "Run Succeeded?", "type": "main", "index": 0 }]]
+    },
+    "Run Succeeded?": {
+      "main": [
+        [{ "node": "Fetch YC_JOBS", "type": "main", "index": 0 }],
+        [{ "node": "Should Poll?", "type": "main", "index": 0 }]
+      ]
+    },
+    "Should Poll?": {
+      "main": [
+        [{ "node": "Wait 15s", "type": "main", "index": 0 }],
+        [{ "node": "Format Run Failure", "type": "main", "index": 0 }]
+      ]
+    },
+    "Wait 15s": {
+      "main": [[{ "node": "Poll Run Status", "type": "main", "index": 0 }]]
+    },
+    "Poll Run Status": {
+      "main": [
+        [{ "node": "Increment Poll Count", "type": "main", "index": 0 }],
+        [{ "node": "Format Run Failure", "type": "main", "index": 0 }]
+      ]
+    },
+    "Increment Poll Count": {
+      "main": [[{ "node": "Check Run Status", "type": "main", "index": 0 }]]
+    },
+    "Fetch YC_JOBS": {
+      "main": [
+        [{ "node": "Format Hiring Digest", "type": "main", "index": 0 }],
+        [{ "node": "Format Run Failure", "type": "main", "index": 0 }]
+      ]
+    },
+    "Format Hiring Digest": {
+      "main": [[{ "node": "Should Notify?", "type": "main", "index": 0 }]]
+    },
+    "Format Run Failure": {
+      "main": [[{ "node": "Should Notify?", "type": "main", "index": 0 }]]
+    },
+    "Should Notify?": {
+      "main": [[{ "node": "Send Alert Webhook", "type": "main", "index": 0 }], []]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": ["apify", "ycombinator", "startups", "jobs", "algolia"]
+}

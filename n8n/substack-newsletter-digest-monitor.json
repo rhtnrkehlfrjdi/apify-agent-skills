@@ -1,0 +1,243 @@
+{
+  "name": "Substack Newsletter Digest Monitor (ydududu/substack-newsletter-scraper)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 1. Setup & Apify Auth\n- Attach an **HTTP Header Auth** credential on `Run Substack Scraper`:\n  - Header Name: `Authorization`\n  - Header Value: `Bearer <YOUR_APIFY_TOKEN>`\n- Default `useApifyProxy: false` works on Apify Cloud AWS.\n- Check the Actor's live **Pricing** tab before expanding `publicationUrls`.",
+        "height": 220,
+        "width": 330,
+        "color": 4
+      },
+      "id": "note-setup-sub",
+      "name": "Setup Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [160, 40]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Customize Newsletters\n- Edit `publicationUrls`, `maxPostsPerPublication`, `includeFullContent`, and `webhookUrl` in **Set Config**.\n- Short teaser-only paywalled stubs (`enrichError: paywalled_teaser`) skip `post-enriched` automatically.\n- `maxTotalChargeUsd=0.20` caps each run.",
+        "height": 200,
+        "width": 330,
+        "color": 5
+      },
+      "id": "note-config-sub",
+      "name": "Config Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [530, 40]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Digest & Error Handling\n- HTTP/API errors route via the bottom error branch to **Format HTTP Error**.\n- Separates free posts, unlocked previews, and `paywalled_teaser` / `paywalled_empty` skips.\n- Set `webhookUrl` before enabling the schedule.",
+        "height": 200,
+        "width": 340,
+        "color": 6
+      },
+      "id": "note-alerts-sub",
+      "name": "Alerts Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [900, 40]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 15
+            }
+          ]
+        }
+      },
+      "id": "node-schedule-sub",
+      "name": "Daily Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [160, 340]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-pubs-sub",
+              "name": "publicationUrls",
+              "value": "={{ [\"https://www.lennysnewsletter.com\", \"https://newsletter.pragmaticengineer.com\"] }}",
+              "type": "array"
+            },
+            {
+              "id": "cfg-maxposts-sub",
+              "name": "maxPostsPerPublication",
+              "value": 3,
+              "type": "number"
+            },
+            {
+              "id": "cfg-full-sub",
+              "name": "includeFullContent",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "cfg-webhook-sub",
+              "name": "webhookUrl",
+              "value": "",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-set-config-sub",
+      "name": "Set Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [380, 340]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/ydududu~substack-newsletter-scraper/run-sync-get-dataset-items?maxTotalChargeUsd=0.20",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ publicationUrls: $json.publicationUrls, sortBy: 'new', maxPostsPerPublication: $json.maxPostsPerPublication, includeFullContent: $json.includeFullContent, includeComments: false, proxyConfiguration: { useApifyProxy: false } }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Apify API Token"
+        }
+      },
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput",
+      "id": "node-apify-sub",
+      "name": "Run Substack Scraper",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [620, 340]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Set Config').first().json || {};\nconst clean = s => String(s || '').replace(/[\\r\\n\\t]+/g, ' ').replace(/@(everyone|here)/gi, '@\\u200b$1').replace(/<!(channel|here|everyone)>/gi, '<\\u200b!$1>').slice(0, 120);\nconst rows = $input.all().map(i => i.json).filter(r => r && r.slug);\nconst freeRows = rows.filter(r => r.isPaywalled !== true);\nconst paidPreviewRows = rows.filter(r => r.isPaywalled === true && Boolean(r.bodyText || r.bodyMarkdown));\nconst teaserSkipped = rows.filter(r => r.enrichError === 'paywalled_teaser' || r.enrichError === 'paywalled_empty');\nconst topTitles = rows.slice(0, 5).map(r => `[${clean(r.publicationName || r.publicationUrl)}] ${clean(r.title)}`).join(' | ');\nreturn [{\n  json: {\n    webhookUrl: cfg.webhookUrl || '',\n    totalPosts: rows.length,\n    freeCount: freeRows.length,\n    paidPreviewCount: paidPreviewRows.length,\n    teaserSkippedCount: teaserSkipped.length,\n    hasAlert: rows.length > 0,\n    summary: rows.length === 0\n      ? 'Substack Digest: 0 posts returned'\n      : `Substack Digest: ${rows.length} posts (free=${freeRows.length}, paidPreview=${paidPreviewRows.length}, teaserSkipped=${teaserSkipped.length}) :: ${topTitles}`\n  }\n}];"
+      },
+      "id": "node-agg-sub",
+      "name": "Build Digest Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [880, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Set Config').first().json || {};\nconst errItem = $input.first().json || {};\nconst code = errItem.error?.httpCode || errItem.statusCode || '';\nconst rawMsg = errItem.error?.message || errItem.message || 'HTTP request failed';\nconst safeMsg = String(rawMsg).replace(/Bearer\\s+\\S+/gi, 'Bearer [REDACTED]').replace(/apify[_]api[_]\\S+/gi, '[REDACTED]').replace(/[\\r\\n\\t]+/g, ' ').replace(/@(everyone|here)/gi, '@\\u200b$1').replace(/<!(channel|here|everyone)>/gi, '<\\u200b!$1>').slice(0, 180);\nreturn [{\n  json: {\n    webhookUrl: cfg.webhookUrl || '',\n    hasAlert: true,\n    totalPosts: 0,\n    summary: `Substack Digest HTTP ERROR${code ? ` (${code})` : ''}: ${safeMsg}`\n  }\n}];"
+      },
+      "id": "node-err-sub",
+      "name": "Format HTTP Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [880, 500]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-alert-sub",
+              "leftValue": "={{ $json.hasAlert }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "cond-webhook-sub",
+              "leftValue": "={{ Boolean($json.webhookUrl) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "node-if-sub",
+      "name": "Should Notify?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1140, 340]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.webhookUrl }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.summary, content: $json.summary, allowed_mentions: { parse: [] }, totalPosts: $json.totalPosts }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "id": "node-webhook-sub",
+      "name": "Send Alert Webhook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1380, 300]
+    }
+  ],
+  "connections": {
+    "Daily Schedule Trigger": {
+      "main": [[{ "node": "Set Config", "type": "main", "index": 0 }]]
+    },
+    "Set Config": {
+      "main": [[{ "node": "Run Substack Scraper", "type": "main", "index": 0 }]]
+    },
+    "Run Substack Scraper": {
+      "main": [
+        [{ "node": "Build Digest Summary", "type": "main", "index": 0 }],
+        [{ "node": "Format HTTP Error", "type": "main", "index": 0 }]
+      ]
+    },
+    "Build Digest Summary": {
+      "main": [[{ "node": "Should Notify?", "type": "main", "index": 0 }]]
+    },
+    "Format HTTP Error": {
+      "main": [[{ "node": "Should Notify?", "type": "main", "index": 0 }]]
+    },
+    "Should Notify?": {
+      "main": [[{ "node": "Send Alert Webhook", "type": "main", "index": 0 }], []]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": ["apify", "substack", "newsletter", "markdown", "rag"]
+}

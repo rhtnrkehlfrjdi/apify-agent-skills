@@ -1,0 +1,246 @@
+{
+  "name": "Naver AI Overview Daily Tracker (ydududu/naver-seo-aeo-tracker)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 1. Setup & Apify Auth\n- Attach an **HTTP Header Auth** credential on `Run Naver AEO Tracker`:\n  - Header Name: `Authorization`\n  - Header Value: `Bearer <YOUR_APIFY_TOKEN>`\n- Default `useApifyProxy: false` works on Apify Cloud AWS.\n- Check the Actor's live **Pricing** tab in Apify Store before raising `keywords` count.",
+        "height": 220,
+        "width": 320,
+        "color": 4
+      },
+      "id": "note-setup-naver",
+      "name": "Setup Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [160, 40]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Customize Keywords & Targets\n- Edit `keywords`, `brandNames`, and `targetDomains` in **Set Config** (keep real brand names and owned domains, not generic nouns).\n- `Run Naver AEO Tracker` reads those arrays directly from **Set Config**, so you only need to edit one node.\n- Sync `/run-sync-get-dataset-items` (120s timeout) fits `<= 20` keywords; for larger lists switch to async `/runs` polling.\n- `maxTotalChargeUsd=0.25` acts as a hard run ceiling.",
+        "height": 200,
+        "width": 320,
+        "color": 5
+      },
+      "id": "note-config-naver",
+      "name": "Config Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [520, 40]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Alerts & Error Handling\n- HTTP/API errors route via the bottom error output to **Format HTTP Error**.\n- Empty `[]` datasets, missing keywords, `status: blocked` rows, and uncited AI-Briefing gaps all raise `hasAlert: true`.\n- Set your Slack or Discord webhook URL in **Set Config -> webhookUrl** before activating.",
+        "height": 200,
+        "width": 340,
+        "color": 6
+      },
+      "id": "note-alerts-naver",
+      "name": "Alerts Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [900, 40]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "node-schedule-naver",
+      "name": "Daily Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [160, 340]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-keywords",
+              "name": "keywords",
+              "value": "={{ [\"선크림 백탁 없는 제품 추천\", \"선크림 백탁 원인\", \"민감성 선크림 추천\"] }}",
+              "type": "array"
+            },
+            {
+              "id": "cfg-brands",
+              "name": "brandNames",
+              "value": "={{ [\"닥터지\"] }}",
+              "type": "array"
+            },
+            {
+              "id": "cfg-domains",
+              "name": "targetDomains",
+              "value": "={{ [\"dr-g.co.kr\"] }}",
+              "type": "array"
+            },
+            {
+              "id": "cfg-webhook",
+              "name": "webhookUrl",
+              "value": "",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-set-config-naver",
+      "name": "Set Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [380, 340]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/ydududu~naver-seo-aeo-tracker/run-sync-get-dataset-items?maxTotalChargeUsd=0.25",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ keywords: $json.keywords, brandNames: $json.brandNames, targetDomains: $json.targetDomains, competitorNames: [], competitorDomains: [], includeAiSummaryText: true, maxOrganicResults: 10, maxConcurrency: 2, requestDelayMs: 400, proxyConfiguration: { useApifyProxy: false } }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Apify API Token"
+        }
+      },
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput",
+      "id": "node-apify-naver",
+      "name": "Run Naver AEO Tracker",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [620, 340]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Set Config').first().json || {};\nconst requested = Array.isArray(cfg.keywords) ? cfg.keywords : [];\nconst rows = $input.all().map(i => i.json).filter(r => r && r.keyword);\nconst returnedSet = new Set(rows.map(r => r.keyword));\nconst missingKeywords = requested.filter(k => !returnedSet.has(k));\nconst okRows = rows.filter(r => r.status === 'ok');\nconst blockedKeywords = rows.filter(r => r.status !== 'ok').map(r => r.keyword);\nconst aiRows = okRows.filter(r => r.hasAiBriefing === true);\nconst citedRows = aiRows.filter(r => r.targetCitedInAi === true);\nconst totalBrandMentions = okRows.reduce((acc, r) => acc + (Number(r.brandMentionCountInAi) || 0), 0);\nconst mentionedUncitedKeywords = aiRows.filter(r => !r.targetCitedInAi && r.brandMentionedInAi).map(r => r.keyword);\nconst gapKeywords = aiRows.filter(r => !r.targetCitedInAi).map(r => r.keyword);\nconst emptyDataset = rows.length === 0;\nconst hasAlert = emptyDataset || missingKeywords.length > 0 || blockedKeywords.length > 0 || gapKeywords.length > 0;\nreturn [{\n  json: {\n    webhookUrl: cfg.webhookUrl || '',\n    totalRequested: requested.length,\n    totalReturned: rows.length,\n    okCount: okRows.length,\n    blockedKeywords,\n    missingKeywords,\n    aiBriefingCount: aiRows.length,\n    targetCitedCount: citedRows.length,\n    totalBrandMentions,\n    mentionedUncitedKeywords,\n    gapKeywords,\n    hasAlert,\n    summary: emptyDataset\n      ? 'Naver AEO ERROR: empty dataset returned (0 rows)'\n      : `Naver AEO: ${okRows.length}/${requested.length || rows.length} ok, AI=${aiRows.length}, Cited=${citedRows.length}, UncitedMentions=[${mentionedUncitedKeywords.join(', ') || 'none'}], Gaps=[${gapKeywords.join(', ') || 'none'}], Blocked=[${blockedKeywords.join(', ') || 'none'}], Missing=[${missingKeywords.join(', ') || 'none'}]`\n  }\n}];"
+      },
+      "id": "node-aggregate-naver",
+      "name": "Aggregate AEO Visibility",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [880, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Set Config').first().json || {};\nconst errItem = $input.first().json || {};\nconst msg = errItem.error?.message || errItem.message || 'HTTP request failed';\nreturn [{\n  json: {\n    webhookUrl: cfg.webhookUrl || '',\n    hasAlert: true,\n    gapKeywords: [],\n    totalBrandMentions: 0,\n    summary: `Naver AEO HTTP ERROR: ${msg}`\n  }\n}];"
+      },
+      "id": "node-http-err-naver",
+      "name": "Format HTTP Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [880, 500]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-gap-or-fail",
+              "leftValue": "={{ $json.hasAlert }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "cond-webhook-set",
+              "leftValue": "={{ Boolean($json.webhookUrl) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "node-if-naver",
+      "name": "Has Gap or Block?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1140, 340]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.webhookUrl }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.summary, content: $json.summary, gapKeywords: $json.gapKeywords, totalBrandMentions: $json.totalBrandMentions }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "id": "node-webhook-naver",
+      "name": "Send Alert Webhook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1380, 300]
+    }
+  ],
+  "connections": {
+    "Daily Schedule Trigger": {
+      "main": [[{ "node": "Set Config", "type": "main", "index": 0 }]]
+    },
+    "Set Config": {
+      "main": [[{ "node": "Run Naver AEO Tracker", "type": "main", "index": 0 }]]
+    },
+    "Run Naver AEO Tracker": {
+      "main": [
+        [{ "node": "Aggregate AEO Visibility", "type": "main", "index": 0 }],
+        [{ "node": "Format HTTP Error", "type": "main", "index": 0 }]
+      ]
+    },
+    "Aggregate AEO Visibility": {
+      "main": [[{ "node": "Has Gap or Block?", "type": "main", "index": 0 }]]
+    },
+    "Format HTTP Error": {
+      "main": [[{ "node": "Has Gap or Block?", "type": "main", "index": 0 }]]
+    },
+    "Has Gap or Block?": {
+      "main": [[{ "node": "Send Alert Webhook", "type": "main", "index": 0 }], []]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": ["apify", "naver", "seo", "aeo"]
+}
